@@ -539,14 +539,17 @@ export function SensorsSettings({ isOpen, onClose }: SensorsSettingsProps) {
             message: "Calibration cancelled",
           });
         } else {
+          const detail = typeof result.error === "string" && result.error
+            ? `: ${result.error}`
+            : "";
           setSensorFeedback(sensorId, {
             type: "calibrate",
             status: "fail",
-            message: "Calibration failed",
+            message: `Calibration failed${detail}`,
           });
           toast({
             title: "Calibration failed",
-            description: `${sensorName} did not finish calibration.`,
+            description: `${sensorName} did not finish calibration${detail}.`,
             variant: "destructive",
           });
         }

@@ -610,6 +610,7 @@ def handle_command(sensor, session_id, value, payload):
         def _run_calibration(calibration_sensor, calibration_session_id, calibration_stop_event):
             global measure_busy, mode, running
             result = None
+            error = None
             try:
                 if calibration_sensor == "height":
                     _stop_height_worker()
@@ -625,8 +626,11 @@ def handle_command(sensor, session_id, value, payload):
                     tare_ok = loadcell.calibrate_tare(stop_event=calibration_stop_event)
                     if tare_ok is not None and not calibration_stop_event.is_set():
                         result = loadcell.calibrate_finalize()
+                    if result is None and not calibration_stop_event.is_set():
+                        error = "Weight tare did not produce a stable reading"
             except Exception as exc:
-                print(f"Calibration failed for {calibration_sensor}: {exc}")
+                error = f"{type(exc).__name__}: {exc}"
+                print(f"Calibration failed for {calibration_sensor}: {error}")
             finally:
                 # Height calibration is confirmed by the UI after it receives
                 # the final "Height measured" progress message. Publishing
@@ -648,6 +652,8 @@ def handle_command(sensor, session_id, value, payload):
                     message["totalHeight" if calibration_sensor == "height" else "factor"] = result
                     if calibration_sensor == "weight":
                         message["offset"] = loadcell.empty_offset
+                    if error:
+                        message["error"] = error
                     mqtt_client.publish(f"risecare/calibration/{calibration_sensor}", message)
                 if _calibration_stop_events.get(calibration_sensor) is calibration_stop_event:
                     del _calibration_stop_events[calibration_sensor]

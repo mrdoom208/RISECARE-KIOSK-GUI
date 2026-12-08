@@ -129,30 +129,52 @@ def load_calibration():
 def calibrate_tare(stop_event=None):
     global empty_offset
 
-    if not sensor_available:
+    if not sensor_available and not probe():
+        print("Load cell sensor not available")
+        return None
+    if hx is None:
         print("Load cell sensor not available")
         return None
 
     print("Taring... Clear the scale.")
-    hw_lock.acquire()
     try:
-        hx.reset()
-    finally:
-        hw_lock.release()
+        hw_lock.acquire()
+        try:
+            hx.reset()
+        finally:
+            hw_lock.release()
+    except Exception as exc:
+        print(f"Tare aborted: HX711 reset failed: {exc}")
+        return None
+
     if stop_event:
         if stop_event.wait(1):
             print("Tare cancelled")
             return None
     else:
         time.sleep(1)
-    if stop_event and stop_event.is_set():
-        print("Tare cancelled")
+
+    readings = []
+    for _ in range(30):
+        if stop_event and stop_event.is_set():
+            print("Tare cancelled")
+            return None
+        try:
+            value = _raw()
+        except Exception as exc:
+            # A single failed HX711 transaction must not abort the tare.
+            print(f"Tare sample skipped: {exc}")
+            value = None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            readings.append(value)
+        if len(readings) >= 10:
+            break
+        time.sleep(0.1)
+
+    if len(readings) < 6:
+        print(f"Tare aborted: only {len(readings)}/10 clean samples")
         return None
-    try:
-        empty_offset = _raw()
-    except SensorBusy:
-        print("Tare aborted: HX711 busy")
-        return None
+    empty_offset = round(statistics.median(readings))
     print(f"Tare done. Empty reading: {empty_offset}")
     return empty_offset
 
@@ -193,8 +215,8 @@ def _stable_raw(samples=10):
 def calibrate_finalize():
     global calibration_factor, empty_offset
 
-    if not sensor_available or empty_offset is None:
-        print("Calibration not started or sensor unavailable")
+    if empty_offset is None:
+        print("Calibration not started or no tare reading")
         return None
 
     calibration_factor = CALIBRATION_FACTOR_PER_KG

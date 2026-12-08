@@ -22,8 +22,20 @@ def load_settings():
             settings = json.load(settings_file)
     except FileNotFoundError:
         return {}
+    except ValueError as exc:
+        # A truncated, binary or hand-edited file must not break every future
+        # write (calibration saves read this file first). Keep a copy for
+        # recovery and start from an empty document.
+        settings = None
+        print(f"WARNING: settings.json is unreadable ({exc})")
     if not isinstance(settings, dict):
-        raise ValueError("Settings file must contain a JSON object")
+        if settings is not None:
+            print("WARNING: settings.json is not a JSON object")
+        try:
+            os.replace(SETTINGS_FILE, f"{SETTINGS_FILE}.corrupt")
+        except OSError:
+            pass
+        return {}
     return settings
 
 

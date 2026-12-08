@@ -198,6 +198,15 @@ def calibrate_height(progress_callback=None, stop_event=None):
     if progress_callback:
         progress_callback(message)
 
+    try:
+        _ensure_sensor()
+    except Exception as exc:
+        message = f"Calibration failed: height sensor unavailable ({exc})"
+        print(message)
+        if progress_callback:
+            progress_callback(message)
+        return None
+
     if stop_event and stop_event.wait(2):
         return None
     if not stop_event:
@@ -211,7 +220,17 @@ def calibrate_height(progress_callback=None, stop_event=None):
         if len(readings) >= CALIBRATION_SAMPLES:
             break
 
-        d = measure_distance(timeout=CALIBRATION_SAMPLE_TIMEOUT)
+        try:
+            d = measure_distance(timeout=CALIBRATION_SAMPLE_TIMEOUT)
+            last_error = None
+        except Exception as exc:
+            # A transient I2C error must not abort the whole calibration: drop
+            # the sensor handle so the next attempt re-initializes it, and keep
+            # counting this attempt instead of failing at reading 3 of 33.
+            d = None
+            last_error = f"{type(exc).__name__}: {exc}"
+            print(f"Calibration sample failed, retrying: {last_error}")
+            close()
         elapsed = time.monotonic() - started_at
         if _is_valid_distance(d):
             readings.append(d)
@@ -224,6 +243,8 @@ def calibrate_height(progress_callback=None, stop_event=None):
                 f"Waiting for a valid sensor reading "
                 f"(attempt {attempt}/{MAX_CALIBRATION_ATTEMPTS}, {elapsed:.1f}s)"
             )
+            if last_error:
+                message += f" — last error: {last_error}"
         print(message)
         if progress_callback:
             progress_callback(message)
