@@ -13,6 +13,12 @@ export const HEIGHT_OFFSET_DEFAULT = 0;
 export const HEIGHT_OFFSET_MIN = -50;
 export const HEIGHT_OFFSET_MAX = 50;
 
+// Hard inflation limits for the BP cuff, in mmHg. Mirrored by
+// hardware/settings_store.py and applied by hardware/bptest.py.
+export const BP_INFLATION_DEFAULTS = { min: 150, max: 260 };
+export const BP_INFLATION_MIN = 80;
+export const BP_INFLATION_MAX = 300;
+
 export interface WeightCalibration {
   offsetRaw: number;
   perKgRaw: number;
@@ -34,4 +40,22 @@ export function normalizeHeightOffset(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   if (value < HEIGHT_OFFSET_MIN || value > HEIGHT_OFFSET_MAX) return null;
   return Math.round(value * 100) / 100;
+}
+
+export interface BpInflation {
+  min: number;
+  max: number;
+}
+
+export function normalizeBpInflation(value: unknown): BpInflation | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const inflation = value as Record<string, unknown>;
+  const min = inflation.min;
+  const max = inflation.max;
+  if (typeof min !== "number" || typeof max !== "number"
+      || !Number.isFinite(min) || !Number.isFinite(max)
+      || min < BP_INFLATION_MIN || min > BP_INFLATION_MAX
+      || max < BP_INFLATION_MIN || max > BP_INFLATION_MAX
+      || min >= max) return null;
+  return { min: Math.round(min), max: Math.round(max) };
 }

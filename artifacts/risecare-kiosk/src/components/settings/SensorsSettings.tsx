@@ -74,6 +74,7 @@ export function SensorsSettings({ isOpen, onClose }: SensorsSettingsProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [bpAdvancedOpen, setBpAdvancedOpen] = useState(false);
   const [bpRatios, setBpRatios] = useState({ systolic: 0.45, diastolic: 0.85 });
+  const [bpInflation, setBpInflation] = useState({ min: 150, max: 260 });
   const [tempAdvancedOpen, setTempAdvancedOpen] = useState(false);
   const [temperatureOffset, setTemperatureOffset] = useState(3.4);
   const [weightAdvancedOpen, setWeightAdvancedOpen] = useState(false);
@@ -156,6 +157,21 @@ export function SensorsSettings({ isOpen, onClose }: SensorsSettingsProps) {
     if (savedBpRatios) setBpRatios(savedBpRatios);
   }, [savedBpRatios]);
 
+  const { data: savedBpInflation } = useQuery({
+    queryKey: ["bp-inflation"],
+    queryFn: async () => {
+      const res = await fetch("/api/sensors/bp-inflation");
+      if (!res.ok) throw new Error("Failed to load BP inflation limits");
+      const data = await res.json();
+      return data.bpInflation as { min: number; max: number };
+    },
+    enabled: isOpen,
+  });
+
+  useEffect(() => {
+    if (savedBpInflation) setBpInflation(savedBpInflation);
+  }, [savedBpInflation]);
+
   const { data: savedTemperatureOffset } = useQuery({
     queryKey: ["temperature-offset"],
     queryFn: async () => {
@@ -222,6 +238,30 @@ export function SensorsSettings({ isOpen, onClose }: SensorsSettingsProps) {
         title: "BP ratios saved",
         description: data.hardwareSynced
           ? "New ratios will be used for the next measurement."
+          : "Saved on the kiosk and will sync to the sensor device when it reconnects.",
+      });
+    },
+    onError: (error) => {
+      toast({ title: "Settings not saved", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const saveBpInflationMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/sensors/bp-inflation", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bpInflation }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save BP inflation limits");
+      return data;
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "BP inflation limits saved",
+        description: data.hardwareSynced
+          ? "New limits will be used for the next measurement."
           : "Saved on the kiosk and will sync to the sensor device when it reconnects.",
       });
     },
@@ -1111,6 +1151,56 @@ export function SensorsSettings({ isOpen, onClose }: SensorsSettingsProps) {
                               {saveBpRatiosMutation.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
                               Save BP ratios
                             </Button>
+                            <div className="border-t border-border/50 pt-4 space-y-4">
+                              <p className="text-sm text-muted-foreground">
+                                Cuff inflation limits in mmHg. The pump stops at the lower limit at the earliest and never exceeds the upper limit.
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label className="space-y-1.5">
+                                  <span className="text-sm font-medium">Min inflation (mmHg)</span>
+                                  <input
+                                    type="number"
+                                    min="80"
+                                    max="300"
+                                    step="1"
+                                    value={bpInflation.min}
+                                    onChange={(event) => setBpInflation((current) => ({ ...current, min: Number(event.target.value) }))}
+                                    className="h-12 w-full rounded-lg border border-input bg-background px-3 text-base"
+                                  />
+                                </label>
+                                <label className="space-y-1.5">
+                                  <span className="text-sm font-medium">Max inflation (mmHg)</span>
+                                  <input
+                                    type="number"
+                                    min="80"
+                                    max="300"
+                                    step="1"
+                                    value={bpInflation.max}
+                                    onChange={(event) => setBpInflation((current) => ({ ...current, max: Number(event.target.value) }))}
+                                    className="h-12 w-full rounded-lg border border-input bg-background px-3 text-base"
+                                  />
+                                </label>
+                              </div>
+                              {bpInflation.min >= bpInflation.max && (
+                                <p className="text-sm text-destructive">Min inflation must be lower than max inflation.</p>
+                              )}
+                              <Button
+                                onClick={() => saveBpInflationMutation.mutate()}
+                                disabled={
+                                  saveBpInflationMutation.isPending ||
+                                  !Number.isFinite(bpInflation.min) || !Number.isFinite(bpInflation.max) ||
+                                  bpInflation.min < 80 || bpInflation.min > 300 ||
+                                  bpInflation.max < 80 || bpInflation.max > 300 ||
+                                  bpInflation.min >= bpInflation.max
+                                }
+                                variant="outline"
+                                size="lg"
+                                className="h-12 w-full text-base"
+                              >
+                                {saveBpInflationMutation.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
+                                Save BP inflation limits
+                              </Button>
+                            </div>
                           </div>
                         )}
                       </div>

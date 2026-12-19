@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeWeightCalibration, normalizeHeightOffset } from "./sensor-calibration";
+import { normalizeWeightCalibration, normalizeHeightOffset, normalizeBpInflation } from "./sensor-calibration";
 
 // These bounds guard raw hardware values that drive medical readings; a bad
 // value must be rejected, not clamped.
@@ -35,4 +35,20 @@ test("normalizeHeightOffset rejects out-of-range and non-numeric values", () => 
   assert.equal(normalizeHeightOffset("3"), null);
   assert.equal(normalizeHeightOffset(null), null);
   assert.equal(normalizeHeightOffset(Number.POSITIVE_INFINITY), null);
+});
+
+test("normalizeBpInflation accepts valid mmHg limits", () => {
+  assert.deepEqual(normalizeBpInflation({ min: 150, max: 260 }), { min: 150, max: 260 });
+  assert.deepEqual(normalizeBpInflation({ min: 140.6, max: 250.2 }), { min: 141, max: 250 });
+});
+
+test("normalizeBpInflation rejects invalid mmHg limits", () => {
+  assert.equal(normalizeBpInflation(null), null);
+  assert.equal(normalizeBpInflation({ min: 150 }), null);
+  assert.equal(normalizeBpInflation({ min: "150", max: 260 }), null);
+  assert.equal(normalizeBpInflation({ min: 79, max: 260 }), null);
+  assert.equal(normalizeBpInflation({ min: 150, max: 301 }), null);
+  assert.equal(normalizeBpInflation({ min: 260, max: 260 }), null);
+  assert.equal(normalizeBpInflation({ min: 270, max: 260 }), null);
+  assert.equal(normalizeBpInflation({ min: Number.NaN, max: 260 }), null);
 });

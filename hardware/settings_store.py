@@ -7,6 +7,10 @@ import threading
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 SENSOR_IDS = {"bp", "heartrate", "spo2", "height", "weight", "temperature", "printer"}
 BP_RATIO_DEFAULTS = {"systolic": 0.45, "diastolic": 0.85}
+# Hard BP cuff inflation limits in mmHg (min stop pressure, max safety ceiling).
+BP_INFLATION_DEFAULTS = {"min": 150, "max": 260}
+BP_INFLATION_MIN = 80
+BP_INFLATION_MAX = 300
 # Fixed offset added to the MLX90614 object temperature to estimate body
 # temperature. Adjustable from the kiosk sensor settings.
 TEMPERATURE_OFFSET_DEFAULT = 3.4
@@ -125,6 +129,41 @@ def save_bp_ratios(value):
         raise ValueError("Invalid SYS/DIA ratios")
     update_section("bp_ratios", ratios)
     return ratios
+
+
+def normalize_bp_inflation(value):
+    """Validate the BP cuff min/max inflation pressures (mmHg)."""
+    if not isinstance(value, dict):
+        return dict(BP_INFLATION_DEFAULTS)
+    minimum = value.get("min")
+    maximum = value.get("max")
+    if (isinstance(minimum, bool) or not isinstance(minimum, (int, float))
+            or isinstance(maximum, bool) or not isinstance(maximum, (int, float))):
+        return dict(BP_INFLATION_DEFAULTS)
+    minimum = float(minimum)
+    maximum = float(maximum)
+    if not (BP_INFLATION_MIN <= minimum <= BP_INFLATION_MAX
+            and BP_INFLATION_MIN <= maximum <= BP_INFLATION_MAX
+            and minimum < maximum):
+        return dict(BP_INFLATION_DEFAULTS)
+    return {"min": round(minimum), "max": round(maximum)}
+
+
+def load_bp_inflation():
+    try:
+        return normalize_bp_inflation(load_settings().get("bp_inflation"))
+    except (OSError, ValueError, TypeError):
+        return dict(BP_INFLATION_DEFAULTS)
+
+
+def save_bp_inflation(value):
+    inflation = normalize_bp_inflation(value)
+    if not (isinstance(value, dict)
+            and value.get("min") == inflation["min"]
+            and value.get("max") == inflation["max"]):
+        raise ValueError("Invalid BP inflation limits")
+    update_section("bp_inflation", inflation)
+    return inflation
 
 
 def normalize_temperature_offset(value):

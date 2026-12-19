@@ -17,6 +17,8 @@ import {
   HEIGHT_OFFSET_DEFAULT,
   HEIGHT_OFFSET_MIN,
   HEIGHT_OFFSET_MAX,
+  BP_INFLATION_DEFAULTS,
+  normalizeBpInflation,
 } from "../sensor-calibration";
 const SENSOR_SETTING_IDS = ["bp", "heartrate", "spo2", "height", "weight", "temperature", "printer"] as const;
 const BP_RATIO_DEFAULTS = { systolic: 0.45, diastolic: 0.85 };
@@ -50,6 +52,16 @@ async function getSavedBpRatios() {
     return normalizeBpRatios(JSON.parse(rows[0].value)) ?? BP_RATIO_DEFAULTS;
   } catch {
     return BP_RATIO_DEFAULTS;
+  }
+}
+
+async function getSavedBpInflation() {
+  const rows = await query("SELECT value FROM settings WHERE key = 'bp_inflation'");
+  if (!rows?.[0]?.value) return BP_INFLATION_DEFAULTS;
+  try {
+    return normalizeBpInflation(JSON.parse(rows[0].value)) ?? BP_INFLATION_DEFAULTS;
+  } catch {
+    return BP_INFLATION_DEFAULTS;
   }
 }
 
@@ -88,11 +100,12 @@ async function getSavedHeightOffset(): Promise<number> {
 // kiosk and the hardware cannot drift apart.
 async function savedSettingsPayload() {
   const rows = await query(
-    "SELECT key, value FROM settings WHERE key IN ('enabled_sensors', 'bp_ratios', 'temperature_offset', 'weight_calibration', 'height_offset')"
+    "SELECT key, value FROM settings WHERE key IN ('enabled_sensors', 'bp_ratios', 'bp_inflation', 'temperature_offset', 'weight_calibration', 'height_offset')"
   );
   const saved = Object.fromEntries((rows ?? []).map((row) => [row.key, row.value]));
   let enabledSensors = {};
   let bpRatios = BP_RATIO_DEFAULTS;
+  let bpInflation = BP_INFLATION_DEFAULTS;
   let temperatureOffset = TEMPERATURE_OFFSET_DEFAULT;
   let heightOffset = HEIGHT_OFFSET_DEFAULT;
   let weightCalibration: { offsetRaw: number; perKgRaw: number } | null = null;
@@ -104,6 +117,11 @@ async function savedSettingsPayload() {
       ? normalizeBpRatios(JSON.parse(saved.bp_ratios)) ?? BP_RATIO_DEFAULTS
       : BP_RATIO_DEFAULTS;
   } catch { /* Send defaults if the stored ratio is malformed. */ }
+  try {
+    bpInflation = saved.bp_inflation
+      ? normalizeBpInflation(JSON.parse(saved.bp_inflation)) ?? BP_INFLATION_DEFAULTS
+      : BP_INFLATION_DEFAULTS;
+  } catch { /* Send defaults if the stored inflation limits are malformed. */ }
   try {
     temperatureOffset = saved.temperature_offset
       ? normalizeTemperatureOffset(JSON.parse(saved.temperature_offset)) ?? TEMPERATURE_OFFSET_DEFAULT
@@ -123,6 +141,7 @@ async function savedSettingsPayload() {
     sensor: "settings",
     enabledSensors,
     bpRatios,
+    bpInflation,
     temperatureOffset,
     // Omitted while never set: the hardware keeps its tare-calibrated values
     // instead of being overwritten with defaults.
@@ -329,6 +348,33 @@ router.put("/sensors/bp-ratios", requireAuth, async (req, res) => {
   } catch (error) {
     logger.error("Sensor", "Could not save blood pressure ratios", error);
     res.status(500).json({ error: "Failed to save blood pressure ratios" });
+  }
+});
+
+router.get("/sensors/bp-inflation", async (_req, res) => {
+  try {
+    res.json({ bpInflation: await getSavedBpInflation() });
+  } catch {
+    res.status(500).json({ error: "Failed to read blood pressure inflation limits" });
+  }
+});
+
+router.put("/sensors/bp-inflation", requireAuth, async (req, res) => {
+  const bpInflation = normalizeBpInflation(req.body?.bpInflation);
+  if (!bpInflation) {
+    res.status(400).json({
+      error: "Min and max inflation must be 80–300 mmHg, with min lower than max",
+    });
+    return;
+  }
+  try {
+    await run("INSERT OR REPLACE INTO settings (key, value) VALUES ('bp_inflation', ?)", [JSON.stringify(bpInflation)]);
+    const hardwareSynced = publish("risecare/command/settings", await savedSettingsPayload(), { retain: true });
+    void logSystem("INFO", "Sensor", "Blood pressure inflation limits updated", { ...bpInflation, hardwareSynced });
+    res.json({ success: true, bpInflation, hardwareSynced });
+  } catch (error) {
+    logger.error("Sensor", "Could not save blood pressure inflation limits", error);
+    res.status(500).json({ error: "Failed to save blood pressure inflation limits" });
   }
 });
 

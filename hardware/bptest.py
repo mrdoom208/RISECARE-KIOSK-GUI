@@ -41,14 +41,13 @@ RAW_OFFSET = 472820.0
 
 # Pressure cycle
 # Inflation stops dynamically once the live oscillation envelope has clearly
-# passed its peak. MAX_INFLATE_PRESSURE is only a hard safety ceiling.
-MAX_INFLATE_PRESSURE = 260.0
+# passed its peak. The min stop pressure and max safety ceiling (mmHg) are
+# adjustable from the kiosk sensor settings (settings_store.py).
 INFLATION_STOP_RATIO = 0.50
 # Stop this far above the live peak-amplitude pressure. The ratio is used as
 # a diagnostic; the pulse tail can be too small to detect, so the margin is
 # the primary dynamic stop.
 INFLATION_PEAK_MARGIN = 100.0
-INFLATION_MIN_STOP_PRESSURE = 150.0
 INFLATION_TRACK_MIN_PRESSURE = 50.0
 INFLATION_MIN_BEATS = 2
 # The baseline EMA needs a moment to settle after the pump starts. Beats during
@@ -1031,6 +1030,9 @@ class BloodPressureTest:
             sys_ratio=bp_ratios["systolic"],
             dia_ratio=bp_ratios["diastolic"],
         )
+        bp_inflation = settings_store.load_bp_inflation()
+        self.max_inflate_pressure = bp_inflation["max"]
+        self.inflation_min_stop_pressure = bp_inflation["min"]
         self.pressure_filter = PressureSpikeFilter()
         self.pump_running = False
         self.measuring = False
@@ -1081,7 +1083,7 @@ class BloodPressureTest:
         """Return (stop, reason) using live oscillation tracking."""
         # Enforce the ceiling on the raw reading so filter lag cannot overshoot.
         safety_pressure = pressure if raw_pressure is None else raw_pressure
-        if safety_pressure >= MAX_INFLATE_PRESSURE:
+        if safety_pressure >= self.max_inflate_pressure:
             return True, "safety ceiling"
 
         if self.inflation_tracker is None:
@@ -1112,7 +1114,7 @@ class BloodPressureTest:
         # This check runs every sample, not only on detected beats.
         if (self.inflation_peak_amplitude > 0.0
                 and self.inflation_beat_count >= INFLATION_MIN_BEATS
-                and pressure >= INFLATION_MIN_STOP_PRESSURE
+                and pressure >= self.inflation_min_stop_pressure
                 and pressure
                 >= self.inflation_peak_pressure + INFLATION_PEAK_MARGIN):
             if self.inflation_low_amplitude_seen:
@@ -1239,7 +1241,7 @@ class BloodPressureTest:
                     warmup_remaining -= 1
                     # Even discarded warm-up samples must honor the safety
                     # ceiling so a pre-pressurized cuff cannot overshoot.
-                    if cuff_pressure >= MAX_INFLATE_PRESSURE:
+                    if cuff_pressure >= self.max_inflate_pressure:
                         pump_set(False)
                         self.pump_running = False
                         self.pump_off_pressure = cuff_pressure
@@ -1268,7 +1270,7 @@ class BloodPressureTest:
                 if self.pump_running:
                     report_progress(
                         "inflating",
-                        5 + 40 * min(max(pressure, 0.0) / MAX_INFLATE_PRESSURE, 1.0),
+                        5 + 40 * min(max(pressure, 0.0) / self.max_inflate_pressure, 1.0),
                         pressure,
                     )
                     stop, reason = self.update_inflation(

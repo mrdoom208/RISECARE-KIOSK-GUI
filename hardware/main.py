@@ -445,6 +445,9 @@ def handle_command(sensor, session_id, value, payload):
             if "bpRatios" in payload:
                 ratios = settings_store.save_bp_ratios(payload.get("bpRatios"))
                 print(f"BP SYS/DIA ratios saved: {ratios['systolic']:.2f}/{ratios['diastolic']:.2f}")
+            if "bpInflation" in payload:
+                inflation = settings_store.save_bp_inflation(payload.get("bpInflation"))
+                print(f"BP inflation limits saved: {inflation['min']}-{inflation['max']} mmHg")
             if "temperatureOffset" in payload:
                 offset = settings_store.save_temperature_offset(payload.get("temperatureOffset"))
                 if temp_device is not None:
